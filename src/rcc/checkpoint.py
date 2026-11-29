@@ -72,7 +72,12 @@ def _loadable(key: str, value: Any) -> Any:
     except TypeError as error:  # A NumPy array of a dtype torch has no tensor for.
         raise TypeError(f"artifact {key!r} cannot be saved: {error}") from None
     buffer = io.BytesIO()
-    torch.save(value, buffer)
+    try:
+        torch.save(value, buffer)
+    except MemoryError:
+        raise  # No fault of the artifact's.
+    except Exception as error:  # It will not pickle, or this torch cannot write its dtype (uint32 in 2.4.1).
+        raise TypeError(f"artifact {key!r} cannot be saved: torch.save fails on it: {error!r}") from error
     buffer.seek(0)
     try:
         torch.load(buffer, map_location="cpu", weights_only=True)

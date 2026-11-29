@@ -110,8 +110,8 @@ def test_conversion_reaches_inside_lists_tuples_and_dicts(trained, tmp_path):
     assert load_run(path).artifacts["perfs"] == {"train": [0.5, 0.25], "where": (str(tmp_path),)}
 
 
-@pytest.mark.parametrize("artifact", [[1, Unloadable()], np.array(["a", "b"])],
-                         ids=["an object of its own class", "an array of strings"])
+@pytest.mark.parametrize("artifact", [[1, Unloadable()], np.array(["a", "b"]), lambda: None],
+                         ids=["an object of its own class", "an array of strings", "a lambda, which will not pickle"])
 def test_what_loading_would_refuse_is_refused_by_name_before_anything_is_written(trained, artifact):
     """Better a TypeError now than a finished run that nothing can read back."""
     chain, trainer, _, path = trained
@@ -120,6 +120,34 @@ def test_what_loading_would_refuse_is_refused_by_name_before_anything_is_written
     with pytest.raises(TypeError, match="'marker'"):
         save_run(path, chain, trainer=trainer, marker=artifact)
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("dtype", ["uint16", "uint32", "uint64"])
+def test_an_unsigned_array_comes_back_or_is_refused_by_name(trained, dtype):
+    """torch 2.4.1 makes a tensor of one, then cannot write it; later torch can."""
+    chain, trainer, _, path = trained
+    try:
+        torch.save(torch.from_numpy(np.zeros(1, dtype=dtype)), io.BytesIO())
+    except Exception:
+        with pytest.raises(TypeError, match="'counts'"):
+            save_run(path, chain, trainer=trainer, counts=np.array([1, 2], dtype=dtype))
+        assert not path.exists()
+    else:
+        save_run(path, chain, trainer=trainer, counts=np.array([1, 2], dtype=dtype))
+        assert load_run(path).artifacts["counts"].tolist() == [1, 2]
+
+
+def test_running_out_of_memory_is_not_blamed_on_the_artifact(trained, monkeypatch):
+    """Checking that an artifact loads back holds a copy of it in memory, which can run out."""
+    chain, trainer, _, path = trained
+
+    def out_of_memory(obj, f, *args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(torch, "save", out_of_memory)
+    with pytest.raises(MemoryError):
+        save_run(path, chain, trainer=trainer, marker="first")
+    assert not path.exists()
 
 
 def test_saving_needs_no_numpy(trained, monkeypatch, tmp_path):

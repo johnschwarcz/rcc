@@ -51,8 +51,8 @@ def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **
     could not read back raise ``TypeError``, naming the artifact, before anything
     is written. A masked array is refused whatever its mask holds, and
     ``np.ma.masked``, which a reduction such as ``.mean()`` returns when every entry
-    is masked, is saved as NaN, as the mean of nothing: a reduction that saves when
-    some of its entries are left saves when none are.
+    is masked, is saved as NaN, as the mean of nothing, so that a mean of float data
+    saves whether or not any of its entries is left.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)

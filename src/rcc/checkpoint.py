@@ -1,9 +1,14 @@
 """A finished run, on disk: the chain, its optimizers, and what it measured.
 Everything saved goes through ``torch.load(..., weights_only=True)`` on the way back,
-Everything must be tensors, numbers, strings, or lists and dicts of those. 
+so everything must be tensors, numbers, strings, or lists, tuples and dicts of those.
+:func:`save_run` turns NumPy values, paths and named tuples into those, and refuses
+whatever else loading would refuse before it writes anything.
 """
+import io
+import pickle
+import sys
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, NamedTuple
 import torch
 from .chain import RCC
@@ -28,7 +33,14 @@ class Run(NamedTuple):
 
 
 def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **artifacts: Any) -> None:
-    """Write a chain, optionally its optimizers, and whatever the run measured."""
+    """Write a chain, optionally its optimizers, and whatever the run measured.
+    Artifacts are converted on the way in, inside lists, tuples and dicts too: NumPy
+    scalars become Python numbers, NumPy arrays tensors, paths strings, and named
+    tuples plain tuples (``._asdict()`` one first to keep its field names). Anything
+    else :func:`load_run` could not read back raises ``TypeError``, naming the
+    artifact, before anything is written.
+    """
+    artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -51,3 +63,46 @@ def load_run(path: str | Path, map_location: str | None = None) -> Run:
     saved = torch.load(path, map_location="cpu", weights_only=True)
     chain = RCC.from_saved(saved, map_location)
     return Run(chain, saved.get("trainer"), saved.get("artifacts", {}))
+
+
+def _loadable(key: str, value: Any) -> Any:
+    """One artifact as :func:`_plain` leaves it, once it is sure to load back."""
+    try:
+        value = _plain(value)
+    except TypeError as error:  # A NumPy array of a dtype torch has no tensor for.
+        raise TypeError(f"artifact {key!r} cannot be saved: {error}") from None
+    buffer = io.BytesIO()
+    torch.save(value, buffer)
+    buffer.seek(0)
+    try:
+        torch.load(buffer, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError as error:
+        raise TypeError(
+            f"artifact {key!r} cannot be saved: load_run reads with torch.load(weights_only=True), "
+            f"which refuses it. Save tensors, numbers, strings, or lists, tuples and dicts of those."
+        ) from error
+    return value
+
+
+def _plain(value: Any) -> Any:
+    """``value`` with the types ``weights_only`` refuses swapped for plain ones."""
+    numpy = sys.modules.get("numpy")  # Never imported here: rcc itself needs only torch.
+    if numpy is not None and isinstance(value, numpy.ndarray):
+        return torch.from_numpy(value.astype(value.dtype.newbyteorder("=")))  # A native-order copy.
+    if numpy is not None and isinstance(value, numpy.generic):
+        return value.item()
+    if isinstance(value, PurePath):
+        return str(value)
+    if isinstance(value, dict):
+        pairs = [(_plain(k), _plain(v)) for k, v in value.items()]
+        if all(k is old_k and v is old_v for (k, v), (old_k, old_v) in zip(pairs, value.items(), strict=True)):
+            return value  # Untouched, so an OrderedDict stays one, a state_dict's _metadata and all.
+        return dict(pairs)
+    if isinstance(value, (list, tuple)):
+        items = [_plain(item) for item in value]
+        if hasattr(value, "_fields"):  # A named tuple, whose class is what loading refuses.
+            return tuple(items)
+        if all(new is old for new, old in zip(items, value, strict=True)):
+            return value  # Untouched, so a torch.Size stays one.
+        return items if isinstance(value, list) else tuple(items)
+    return value

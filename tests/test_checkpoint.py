@@ -6,6 +6,10 @@ what is tested here is that a run comes back whole, and that redrawing from it
 gives the same answer as the run that wrote it.
 """
 
+import io
+import sys
+from pathlib import Path
+import numpy as np
 import pytest
 import torch
 from rcc import RCC, RCCConfig, Trainer, load_run, save_run
@@ -15,6 +19,10 @@ CFG = RCCConfig(
     embedding_dim=5, hidden_dim=16, seed=0, classifier_lr=1e-4, micro_batch=2,
 )
 N_EPISODES, N_STEPS = 6, 8
+
+
+class Unloadable:
+    """Pickles fine, but is no type ``torch.load(weights_only=True)`` rebuilds."""
 
 
 @pytest.fixture
@@ -59,6 +67,67 @@ def test_what_the_loop_measured_comes_back(trained):
     assert artifacts["perfs"] == {"train": [0.1, 0.5], "ideal": [0.9, 0.9]}
     assert artifacts["iterations"] == 2
     assert torch.equal(artifacts["belief"], step.belief)
+
+
+def test_numpy_scalars_come_back_as_python_numbers(trained):
+    """``np.mean`` hands back one, and one used to leave the whole run unreadable."""
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer,
+             accuracy=np.mean([0.25, 0.75]), iterations=np.int64(2), finished=np.bool_(True))
+    artifacts = load_run(path).artifacts
+    assert artifacts == {"accuracy": 0.5, "iterations": 2, "finished": True}
+    assert [type(value) for value in artifacts.values()] == [float, int, bool]
+
+
+def test_numpy_arrays_come_back_as_tensors(trained):
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer, curve=np.array([0.5, 0.25]), countdown=np.arange(3)[::-1])
+    artifacts = load_run(path).artifacts
+    assert artifacts["curve"].dtype == torch.float64
+    assert artifacts["curve"].tolist() == [0.5, 0.25]
+    assert artifacts["countdown"].tolist() == [2, 1, 0]
+
+
+def test_a_named_tuple_comes_back_as_a_plain_tuple(trained):
+    """rcc's own TrainingStep among them, which still unpacks as it says it does."""
+    chain, trainer, step, path = trained
+    save_run(path, chain, trainer=trainer, step=step)
+    classifier_loss, generator_loss, accuracy, belief = load_run(path).artifacts["step"]
+    assert (classifier_loss, generator_loss, accuracy) == tuple(step[:3])
+    assert torch.equal(belief, step.belief)
+
+
+def test_a_path_comes_back_as_a_string(trained, tmp_path):
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer, figures=tmp_path / "figures")
+    assert load_run(path).artifacts["figures"] == str(tmp_path / "figures")
+
+
+def test_conversion_reaches_inside_lists_tuples_and_dicts(trained, tmp_path):
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer,
+             perfs={"train": [np.float64(0.5), np.float32(0.25)], "where": (tmp_path,)})
+    assert load_run(path).artifacts["perfs"] == {"train": [0.5, 0.25], "where": (str(tmp_path),)}
+
+
+@pytest.mark.parametrize("artifact", [[1, Unloadable()], np.array(["a", "b"])],
+                         ids=["an object of its own class", "an array of strings"])
+def test_what_loading_would_refuse_is_refused_by_name_before_anything_is_written(trained, artifact):
+    """Better a TypeError now than a finished run that nothing can read back."""
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer, marker="first")
+    original = path.read_bytes()
+    with pytest.raises(TypeError, match="'marker'"):
+        save_run(path, chain, trainer=trainer, marker=artifact)
+    assert path.read_bytes() == original
+
+
+def test_saving_needs_no_numpy(trained, monkeypatch, tmp_path):
+    """rcc itself needs only torch, so neither does keeping a run."""
+    monkeypatch.setitem(sys.modules, "numpy", None)  # Any import of it now fails.
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer, perfs=[0.5], figures=tmp_path)
+    assert load_run(path).artifacts == {"perfs": [0.5], "figures": str(tmp_path)}
 
 
 def test_a_reloaded_chain_predicts_exactly_what_it_predicted_before(trained):
@@ -161,18 +230,23 @@ def test_map_location_overrides_the_device_the_config_asked_for(trained):
     assert load_run(path, map_location="cpu").chain.device == torch.device("cpu")
 
 
-def test_a_half_written_checkpoint_never_replaces_a_good_one(trained, tmp_path):
+def test_a_half_written_checkpoint_never_replaces_a_good_one(trained, tmp_path, monkeypatch):
     """The moment a long run is most likely to be interrupted is while it saves."""
     chain, trainer, _, path = trained
     save_run(path, chain, trainer=trainer, marker="first")
     original = path.read_bytes()
 
-    class Unsaveable:
-        def __reduce__(self):
-            raise RuntimeError("this artifact cannot be written")
+    save = torch.save
 
-    with pytest.raises(RuntimeError, match="cannot be written"):
-        save_run(path, chain, trainer=trainer, marker=Unsaveable())
+    def interrupted(obj, f, *args, **kwargs):
+        if isinstance(f, io.BytesIO):  # save_run checking that an artifact loads back
+            return save(obj, f, *args, **kwargs)
+        Path(f).write_bytes(original[: len(original) // 2])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(torch, "save", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        save_run(path, chain, trainer=trainer, marker="second")
     assert path.read_bytes() == original
     assert not list(tmp_path.glob("*.partial"))
 

@@ -83,6 +83,15 @@ def test_numpy_scalars_come_back_as_python_numbers(trained):
     assert [type(value) for value in artifacts.values()] == [float, int, bool]
 
 
+def test_a_long_double_is_refused_by_name(trained):
+    """NumPy's .item() hands a long double back as one on every platform, even where it is no wider than a
+    double (Windows, macOS on arm64), and loading would refuse that."""
+    chain, trainer, _, path = trained
+    with pytest.raises(TypeError, match="'loss'"):
+        save_run(path, chain, trainer=trainer, loss=np.longdouble(0.5))
+    assert not path.exists()
+
+
 def test_numpy_arrays_come_back_as_tensors(trained):
     chain, trainer, _, path = trained
     save_run(path, chain, trainer=trainer, curve=np.array([0.5, 0.25]), countdown=np.arange(3)[::-1])

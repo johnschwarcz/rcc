@@ -40,18 +40,19 @@ class Run(NamedTuple):
 def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **artifacts: Any) -> None:
     """Write a chain, optionally its optimizers, and whatever the run measured.
     Artifacts are converted on the way in, inside lists, tuples, dicts and sets too:
-    NumPy scalars become Python numbers, NumPy arrays tensors, paths strings, named
-    tuples plain tuples (``._asdict()`` one first to keep its field names), and any
-    other subclass of list, tuple, dict or set, a ``defaultdict`` say, a plain one;
-    an ``OrderedDict``, ``Counter`` or ``torch.Size`` loads back as itself, so is
-    kept. Keys or set items that conversion would make one (a path and its string)
-    are refused rather than merged. An artifact that contains itself or nests too
-    deeply to convert, a masked array, which would lose its mask, and anything else
-    :func:`load_run` could not read back raise ``TypeError``, naming the artifact,
-    before anything is written. A masked array is refused whatever its mask holds,
-    and ``np.ma.masked``, which a reduction such as ``.mean()`` returns when every
-    entry is masked, is saved as NaN, as the mean of nothing: a reduction that saves
-    when some of its entries are left saves when none are.
+    NumPy scalars become Python numbers where ``.item()`` makes them one, NumPy
+    arrays tensors, paths strings, named tuples plain tuples (``._asdict()`` one
+    first to keep its field names), and any other subclass of list, tuple, dict or
+    set, a ``defaultdict`` say, a plain one; an ``OrderedDict``, ``Counter`` or
+    ``torch.Size`` loads back as itself, so is kept. Keys or set items that
+    conversion would make one (a path and its string) are refused rather than
+    merged. An artifact that contains itself or nests too deeply to convert, a
+    masked array, which would lose its mask, and anything else :func:`load_run`
+    could not read back raise ``TypeError``, naming the artifact, before anything
+    is written. A masked array is refused whatever its mask holds, and
+    ``np.ma.masked``, which a reduction such as ``.mean()`` returns when every entry
+    is masked, is saved as NaN, as the mean of nothing: a reduction that saves when
+    some of its entries are left saves when none are.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)

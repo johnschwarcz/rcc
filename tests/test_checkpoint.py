@@ -219,6 +219,29 @@ def test_no_depth_of_nesting_gets_past_the_check_to_fail_in_the_save(trained, tm
         sys.setrecursionlimit(limit)
 
 
+@pytest.mark.parametrize("artifact", [
+    "a path and its string", "the same, in a set",
+    # NumPy 1.24 hashes the two alike, and warns while comparing them.
+    pytest.param("a nanosecond datetime64 and its count",
+                 marks=pytest.mark.filterwarnings("ignore:elementwise comparison failed:DeprecationWarning")),
+    "two NaTs",
+])
+def test_keys_that_conversion_would_merge_are_refused_rather_than_merged(trained, tmp_path, artifact):
+    """Two keys before conversion and one after: one entry would vanish. A path becomes its string, a
+    nanosecond datetime64 its count, and NaT None (NaT is not equal to NaT, so two of them are two keys)."""
+    chain, trainer, _, path = trained
+    value = {
+        "a path and its string": lambda: {tmp_path: 1, str(tmp_path): 2},
+        "the same, in a set": lambda: {tmp_path, str(tmp_path)},
+        "a nanosecond datetime64 and its count": lambda: {np.datetime64(5, "ns"): 1, 5: 2},
+        "two NaTs": lambda: {np.datetime64("NaT", "ns"): 1, np.datetime64("NaT", "ns"): 2},
+    }[artifact]()
+    assert len(value) == 2
+    with pytest.raises(TypeError, match="'where'.*one (key|item) once converted"):
+        save_run(path, chain, trainer=trainer, where=value)
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("perfs", [np.ma.masked_where([False, True], [0.5, -999.0]),
                                    [np.ma.array([0.5], mask=[True]).mean()]],
                          ids=["a masked array", "the mean of nothing"])

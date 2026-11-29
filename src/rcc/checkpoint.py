@@ -4,7 +4,8 @@ so everything must be tensors, numbers, strings, or lists, tuples and dicts of t
 :func:`save_run` turns NumPy values, paths, and other kinds of list, tuple and dict
 (a named tuple, a defaultdict) into those. Before it writes anything, it refuses
 whatever loading would still refuse, an artifact that contains itself or nests too
-deeply to convert, and a masked array, which would lose its mask.
+deeply to convert, keys that conversion would merge, and a masked array, which
+would lose its mask.
 """
 import io
 import pickle
@@ -42,9 +43,11 @@ def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **
     tuples plain tuples (``._asdict()`` one first to keep its field names), and any
     other subclass of list, tuple, dict or set, a ``defaultdict`` say, a plain one;
     an ``OrderedDict``, ``Counter`` or ``torch.Size`` loads back as itself, so is
-    kept. An artifact that contains itself or nests too deeply to convert, a masked
-    array, which would lose its mask, and anything else :func:`load_run` could not
-    read back raise ``TypeError``, naming the artifact, before anything is written.
+    kept. Keys or set items that conversion would make one (a path and its string)
+    are refused rather than merged. An artifact that contains itself or nests too
+    deeply to convert, a masked array, which would lose its mask, and anything else
+    :func:`load_run` could not read back raise ``TypeError``, naming the artifact,
+    before anything is written.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
@@ -75,7 +78,7 @@ def _loadable(key: str, value: Any) -> Any:
     """One artifact as :func:`_plain` leaves it, once it is sure to load back."""
     try:
         value = _plain(value)
-    except TypeError as error:  # A masked array, or a NumPy array of a dtype torch has no tensor for.
+    except TypeError as error:  # A masked array, merged keys, or a NumPy array of a dtype torch has no tensor for.
         raise TypeError(f"artifact {key!r} cannot be saved: {error}") from None
     except RecursionError:  # _plain recurses once per level of nesting.
         raise TypeError(
@@ -113,6 +116,8 @@ def _plain(value: Any) -> Any:
         return str(value)
     if isinstance(value, dict):
         pairs = [(_plain(k), _plain(v)) for k, v in value.items()]
+        if len({k for k, _ in pairs}) < len(pairs):  # A path and its string, say: one entry would silently go.
+            raise TypeError("two of its keys are one key once converted (a path and its string, say)")
         if type(value) not in (dict, OrderedDict, Counter):  # A defaultdict, say, whose class loading refuses.
             return dict(pairs)
         if all(k is old_k and v is old_v for (k, v), (old_k, old_v) in zip(pairs, value.items(), strict=True)):
@@ -124,5 +129,8 @@ def _plain(value: Any) -> Any:
             return value  # Untouched, so a torch.Size stays one.
         return items if isinstance(value, list) else tuple(items)  # Also a named tuple, whose class loading refuses.
     if isinstance(value, set):
-        return {_plain(item) for item in value}  # A plain set, as loading may refuse a subclass.
+        members = {_plain(item) for item in value}  # A plain set, as loading may refuse a subclass.
+        if len(members) < len(value):
+            raise TypeError("two of its items are one item once converted (a path and its string, say)")
+        return members
     return value

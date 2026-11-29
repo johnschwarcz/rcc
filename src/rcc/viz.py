@@ -1,5 +1,5 @@
 """Plotting. Every function returns a figure; none call ``show()``.
-Needs the viz extra: pip install "rcc[viz]"
+Needs the viz extra: pip install "rcc[viz] @ git+https://github.com/johnschwarcz/rcc"
 Colours are coggrid's, so a belief and a posterior look the same in both repos.
 """
 from collections.abc import Mapping, Sequence

@@ -105,7 +105,7 @@ Derived properties: `n_interactions`, `realization_shape`, `n_joint_realizations
 ## Example classifier training step
 
 To *run* a chain you need a task to provide **observations**, **ctx_inds**, **teaching signal**.
-[coggrid](https://github.com/johnschwarcz/coggrid) can be installed with `pip install -e ".[dev]"`.
+[coggrid](https://github.com/johnschwarcz/coggrid) can be installed with `pip install coggrid`.
 
 ```python
 import torch

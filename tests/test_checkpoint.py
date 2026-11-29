@@ -122,6 +122,17 @@ def test_what_loading_would_refuse_is_refused_by_name_before_anything_is_written
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("perfs", [np.ma.masked_where([False, True], [0.5, -999.0]),
+                                   [np.ma.array([0.5], mask=[True]).mean()]],
+                         ids=["a masked array", "the mean of nothing"])
+def test_a_masked_value_is_refused_rather_than_saved_without_its_mask(trained, perfs):
+    """Its masked entries would come back as ordinary numbers, and nothing would say so."""
+    chain, trainer, _, path = trained
+    with pytest.raises(TypeError, match="'perfs'.*mask"):
+        save_run(path, chain, trainer=trainer, perfs=perfs)
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("dtype", ["uint16", "uint32", "uint64"])
 def test_an_unsigned_array_comes_back_or_is_refused_by_name(trained, dtype):
     """torch 2.4.1 makes a tensor of one, then cannot write it; later torch can."""

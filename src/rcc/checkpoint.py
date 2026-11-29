@@ -1,8 +1,9 @@
 """A finished run, on disk: the chain, its optimizers, and what it measured.
 Everything saved goes through ``torch.load(..., weights_only=True)`` on the way back,
 so everything must be tensors, numbers, strings, or lists, tuples and dicts of those.
-:func:`save_run` turns NumPy values, paths and named tuples into those, and refuses
-whatever else loading would refuse before it writes anything.
+:func:`save_run` turns NumPy values, paths and named tuples into those. Before it
+writes anything, it refuses whatever loading would still refuse, and a masked array,
+which would lose its mask.
 """
 import io
 import pickle
@@ -36,9 +37,9 @@ def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **
     """Write a chain, optionally its optimizers, and whatever the run measured.
     Artifacts are converted on the way in, inside lists, tuples and dicts too: NumPy
     scalars become Python numbers, NumPy arrays tensors, paths strings, and named
-    tuples plain tuples (``._asdict()`` one first to keep its field names). Anything
-    else :func:`load_run` could not read back raises ``TypeError``, naming the
-    artifact, before anything is written.
+    tuples plain tuples (``._asdict()`` one first to keep its field names). A masked
+    array, which would lose its mask, and anything else :func:`load_run` could not
+    read back raise ``TypeError``, naming the artifact, before anything is written.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
@@ -69,7 +70,7 @@ def _loadable(key: str, value: Any) -> Any:
     """One artifact as :func:`_plain` leaves it, once it is sure to load back."""
     try:
         value = _plain(value)
-    except TypeError as error:  # A NumPy array of a dtype torch has no tensor for.
+    except TypeError as error:  # A masked array, or a NumPy array of a dtype torch has no tensor for.
         raise TypeError(f"artifact {key!r} cannot be saved: {error}") from None
     buffer = io.BytesIO()
     try:
@@ -92,6 +93,9 @@ def _loadable(key: str, value: Any) -> Any:
 def _plain(value: Any) -> Any:
     """``value`` with the types ``weights_only`` refuses swapped for plain ones."""
     numpy = sys.modules.get("numpy")  # Never imported here: rcc itself needs only torch.
+    masked = sys.modules.get("numpy.ma")  # NumPy 2 loads it lazily, so only once a masked array is made.
+    if masked is not None and isinstance(value, masked.MaskedArray):  # np.ma.masked too, the mean of nothing.
+        raise TypeError("a masked array would lose its mask; save its .filled(...), or its .data and .mask")
     if numpy is not None and isinstance(value, numpy.ndarray):
         return torch.from_numpy(value.astype(value.dtype.newbyteorder("=")))  # A native-order copy.
     if numpy is not None and isinstance(value, numpy.generic):

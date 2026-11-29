@@ -129,6 +129,8 @@ loss.backward()
 optimizer.step()
 ```
 
+*The figures from here on were drawn by [`docs/make_assets.py`](docs/make_assets.py) with the paper's original Generator (what `legacy_generator=True` rebuilds), before 0.2.0 made the fixed Generator the default. Rerunning it regenerates them with the fixed one: `python docs/make_assets.py`, a large run of 50,000 iterations of 20,000-episode batches.*
+
 <img src="docs/images/belief_accumulation.png" width="100%">
 
 <img src="docs/images/belief_average.png" width="100%">

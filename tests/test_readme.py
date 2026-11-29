@@ -12,7 +12,6 @@ import dataclasses
 import re
 from pathlib import Path
 import pytest
-import torch
 from rcc import RCCConfig
 
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -20,13 +19,9 @@ TEXT = README.read_text(encoding="utf-8")
 
 #: Names the README refers to as the reader's own. Supplying them is better than
 #: skipping the blocks: the surrounding calls still have to run and typecheck
-#: against the real signatures.
-READER_SUPPLIED = {
-    # A target belief, shaped like the quickstart's chain emits.
-    "target_belief": torch.softmax(torch.randn(16, 10, 2, 4), -1),
-    # Some other source of per-channel context, for the standalone classifier.
-    "my_own_context_vector": torch.randn(16, 3, 2),
-}
+#: against the real signatures. There are none today: the README defines every
+#: name it uses, so a block that stops defining one fails here, as for a reader.
+READER_SUPPLIED: dict[str, object] = {}
 
 
 def _python_blocks() -> list[str]:

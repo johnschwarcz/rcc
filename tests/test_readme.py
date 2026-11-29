@@ -134,9 +134,10 @@ def test_derived_properties_named_in_the_readme_exist():
 
 
 def test_objective_table_names_real_functions():
-    documented = _table_rows("| Function | Trains | Needs |")
-    if not documented:
-        pytest.skip("README has no objective table")
+    # A failure, not a skip: the header this looked for once went out of date, and
+    # the skip that followed hid that nothing here was being checked at all.
+    documented = _table_rows("| Function | Trains |")
+    assert documented, "README has no objective table, or its header changed"
     import rcc
 
     for call in documented:

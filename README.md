@@ -50,6 +50,7 @@ belief.shape        # (100, 30, 2, 10) — episodes, steps, variables, realizati
 | 2. Classification | `BeliefClassifier` | observations, interactions | beliefs over each active variable |
 | 3. Generation | `ObservationGenerator` | realizations, interactions | predicted observation rates |
 | 4. Control | `Controller` | interactions | a distribution over joint realizations |
+
 Parameter groups are split by:
 
 ```python

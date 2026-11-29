@@ -11,6 +11,7 @@ import pickle
 import sys
 from collections import Counter, OrderedDict, defaultdict
 from pathlib import Path
+from types import FrameType
 import numpy as np
 import pytest
 import torch
@@ -166,6 +167,56 @@ def test_what_loading_would_refuse_is_refused_by_name_before_anything_is_written
     with pytest.raises(TypeError, match="'marker'"):
         save_run(path, chain, trainer=trainer, marker=artifact)
     assert path.read_bytes() == original
+
+
+def _contains_itself() -> list:
+    history: list = [0.5]
+    history.append(history)
+    return history
+
+
+def _nested(depth: int) -> list:
+    value: list = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize("artifact", [_contains_itself(), _nested(sys.getrecursionlimit() + 100)],
+                         ids=["a list that contains itself", "a list nested past the recursion limit"])
+def test_what_cannot_be_converted_is_refused_by_name_before_anything_is_written(trained, artifact):
+    """Not a bare RecursionError from deep inside the conversion."""
+    chain, trainer, _, path = trained
+    with pytest.raises(TypeError, match="'history'.*contains itself"):
+        save_run(path, chain, trainer=trainer, history=artifact)
+    assert not path.exists()
+
+
+def _depth_of_the_stack() -> int:
+    frame: FrameType | None = sys._getframe()
+    depth = 0
+    while frame is not None:
+        frame, depth = frame.f_back, depth + 1
+    return depth
+
+
+def test_no_depth_of_nesting_gets_past_the_check_to_fail_in_the_save(trained, tmp_path):
+    """Before Python 3.12, pickling spends the recursion limit too, so the check must nest the artifact
+    as deep as the save does: one that only just passed it overflowed later, after the directory was made."""
+    chain, _, _, _ = trained
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(_depth_of_the_stack() + 200)  # Low, so that every depth up to it is quick to try.
+    try:
+        for depth in range(1, 220):
+            path = tmp_path / str(depth) / "run.pt"
+            try:
+                save_run(path, chain, history=_nested(depth))
+            except TypeError:
+                assert not path.parent.exists()
+            else:
+                assert path.exists()
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 @pytest.mark.parametrize("perfs", [np.ma.masked_where([False, True], [0.5, -999.0]),

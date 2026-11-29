@@ -3,7 +3,8 @@ Everything saved goes through ``torch.load(..., weights_only=True)`` on the way 
 so everything must be tensors, numbers, strings, or lists, tuples and dicts of those.
 :func:`save_run` turns NumPy values, paths, and other kinds of list, tuple and dict
 (a named tuple, a defaultdict) into those. Before it writes anything, it refuses
-whatever loading would still refuse, and a masked array, which would lose its mask.
+whatever loading would still refuse, an artifact that contains itself or nests too
+deeply to convert, and a masked array, which would lose its mask.
 """
 import io
 import pickle
@@ -41,9 +42,9 @@ def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **
     tuples plain tuples (``._asdict()`` one first to keep its field names), and any
     other subclass of list, tuple, dict or set, a ``defaultdict`` say, a plain one;
     an ``OrderedDict``, ``Counter`` or ``torch.Size`` loads back as itself, so is
-    kept. A masked array, which would lose its mask, and anything else
-    :func:`load_run` could not read back raise ``TypeError``, naming the artifact,
-    before anything is written.
+    kept. An artifact that contains itself or nests too deeply to convert, a masked
+    array, which would lose its mask, and anything else :func:`load_run` could not
+    read back raise ``TypeError``, naming the artifact, before anything is written.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
@@ -76,9 +77,13 @@ def _loadable(key: str, value: Any) -> Any:
         value = _plain(value)
     except TypeError as error:  # A masked array, or a NumPy array of a dtype torch has no tensor for.
         raise TypeError(f"artifact {key!r} cannot be saved: {error}") from None
+    except RecursionError:  # _plain recurses once per level of nesting.
+        raise TypeError(
+            f"artifact {key!r} cannot be saved: it contains itself, or nests too deeply to convert"
+        ) from None
     buffer = io.BytesIO()
-    try:
-        torch.save(value, buffer)
+    try:  # Nested as the payload nests it: before Python 3.12, pickling spends the recursion limit too.
+        torch.save({"artifacts": {key: value}}, buffer)
     except MemoryError:
         raise  # No fault of the artifact's.
     except Exception as error:  # It will not pickle, or this torch cannot write its dtype (uint32 in 2.4.1).

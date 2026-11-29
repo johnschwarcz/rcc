@@ -15,7 +15,7 @@ embeddings learned, a controller can be trained to maximize preferred observatio
 pip install git+https://github.com/johnschwarcz/rcc
 ```
 
-Requires Python 3.10+ and PyTorch 2.2+.
+Requires Python 3.10+ and PyTorch 2.4.1+.
 
 ## Quick start
 

@@ -22,9 +22,11 @@ classifiers = [
   "Operating System :: OS Independent",
 ]
 
-# 2.2 is the floor for torch.unravel_index, which the controller uses to turn a
-# flat action back into one realization per active variable.
-dependencies = ["torch>=2.2"]
+# 2.4.1 is the first torch whose wheels work with NumPy 2 on every OS, and NumPy 2
+# is what the viz and dev extras resolve to. (torch.unravel_index, which the
+# controller uses to turn a flat action back into one realization per active
+# variable, needs only 2.2.)
+dependencies = ["torch>=2.4.1"]
 
 [project.optional-dependencies]
 # Plotting. Kept out of the core so that headless / CI installs stay small.

@@ -5,7 +5,8 @@ so everything must be tensors, numbers, strings, or lists, tuples and dicts of t
 (a named tuple, a defaultdict) into those. Before it writes anything, it refuses
 whatever loading would still refuse, an artifact that contains itself or nests too
 deeply to convert, keys that conversion would merge, and a masked array, which
-would lose its mask.
+would lose its mask. ``np.ma.masked``, what a reduction over only masked entries
+returns, is saved as NaN.
 """
 import io
 import pickle
@@ -47,7 +48,10 @@ def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **
     are refused rather than merged. An artifact that contains itself or nests too
     deeply to convert, a masked array, which would lose its mask, and anything else
     :func:`load_run` could not read back raise ``TypeError``, naming the artifact,
-    before anything is written.
+    before anything is written. A masked array is refused whatever its mask holds,
+    and ``np.ma.masked``, which a reduction such as ``.mean()`` returns when every
+    entry is masked, is saved as NaN, as the mean of nothing: a reduction that saves
+    when some of its entries are left saves when none are.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
@@ -106,7 +110,9 @@ def _plain(value: Any) -> Any:
     """``value`` with the types ``weights_only`` refuses swapped for plain ones."""
     numpy = sys.modules.get("numpy")  # Never imported here: rcc itself needs only torch.
     masked = sys.modules.get("numpy.ma")  # NumPy 2 loads it lazily, so only once a masked array is made.
-    if masked is not None and isinstance(value, masked.MaskedArray):  # np.ma.masked too, the mean of nothing.
+    if masked is not None and isinstance(value, type(masked.masked)):  # np.ma.masked, the mean of nothing.
+        return float("nan")
+    if masked is not None and isinstance(value, masked.MaskedArray):
         raise TypeError("a masked array would lose its mask; save its .filled(...), or its .data and .mask")
     if numpy is not None and isinstance(value, numpy.ndarray):
         return torch.from_numpy(value.astype(value.dtype.newbyteorder("=")))  # A native-order copy.

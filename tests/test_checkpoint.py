@@ -7,6 +7,7 @@ gives the same answer as the run that wrote it.
 """
 
 import io
+import math
 import pickle
 import sys
 from collections import Counter, OrderedDict, defaultdict
@@ -243,14 +244,26 @@ def test_keys_that_conversion_would_merge_are_refused_rather_than_merged(trained
 
 
 @pytest.mark.parametrize("perfs", [np.ma.masked_where([False, True], [0.5, -999.0]),
-                                   [np.ma.array([0.5], mask=[True]).mean()]],
-                         ids=["a masked array", "the mean of nothing"])
+                                   [np.ma.array([0.5, 0.25], mask=[False, False])]],
+                         ids=["a masked array", "one with nothing masked"])
 def test_a_masked_value_is_refused_rather_than_saved_without_its_mask(trained, perfs):
-    """Its masked entries would come back as ordinary numbers, and nothing would say so."""
+    """Its masked entries would come back as ordinary numbers, and nothing would say so.
+    Refused whatever the mask holds, even with nothing masked."""
     chain, trainer, _, path = trained
     with pytest.raises(TypeError, match="'perfs'.*mask"):
         save_run(path, chain, trainer=trainer, perfs=perfs)
     assert not path.exists()
+
+
+def test_the_mean_of_nothing_comes_back_as_nan(trained):
+    """Whether a reduction over a masked array gives np.ma.masked depends on its data (a mean gives it
+    when every entry is masked), so refusing it would make whether a run saves depend on what is masked."""
+    chain, trainer, _, path = trained
+    means = [np.ma.masked_invalid([np.nan, np.nan]).mean(), np.ma.masked_invalid([np.nan, 1.0]).mean()]
+    assert means[0] is np.ma.masked
+    save_run(path, chain, trainer=trainer, perfs=means)
+    perfs = load_run(path).artifacts["perfs"]
+    assert math.isnan(perfs[0]) and perfs[1] == 1.0
 
 
 @pytest.mark.parametrize("dtype", ["uint16", "uint32", "uint64"])

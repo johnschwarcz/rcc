@@ -87,7 +87,7 @@ The goal of `BeliefClassifier` is to provide useful classifications for learning
 | `control_lr` | `0.003` | Adam learning rate for the control objective. |
 | `classifier_entropy_bonus` | `0.1` | `reward_loss`'s entropy bonus. |
 | `controller_entropy_bonus` | `0.05` | `controller_loss`'s entropy bonus. |
-| `micro_batch` | `None` | Split each batch into slices of this many episodes. |
+| `micro_batch` | `None` | Split each batch into slices of this many episodes, accumulating their gradients: exactly the whole batch's for stage 2, approximately for stages 1 and 3 (closer with larger slices). A seeded run also samples in a different order. |
 
 `RCC(cfg)` reads the architecture and places itself on `device`, and `Trainer(chain)` reads the rest off `chain.cfg`. 
 Derived properties: `n_interactions`, `realization_shape`, `n_joint_realizations`, `classifier_input_dim`, `estimation_lr`.

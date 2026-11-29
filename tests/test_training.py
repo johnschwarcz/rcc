@@ -92,8 +92,8 @@ def test_an_unseeded_config_leaves_the_sampling_free():
 # the steps
 # --------------------------------------------------------------------------- #
 def test_micro_batching_does_not_change_what_a_step_reports():
-    """A memory knob, not a statistical one: accuracy is a plain mean over episodes,
-    so slicing the batch has to leave it alone."""
+    """Accuracy is a plain mean over episodes, so slicing the batch has to leave it
+    alone. (It does shift the estimation objective; see Trainer._accumulate.)"""
     whole = Trainer(RCC(CFG)).step(**batch(n_episodes=8))
     sliced = Trainer(RCC(CFG.replace(micro_batch=2))).step(**batch(n_episodes=8))
     assert sliced.accuracy == pytest.approx(whole.accuracy)

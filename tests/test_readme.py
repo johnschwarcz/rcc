@@ -38,6 +38,8 @@ def _table_rows(header: str) -> dict[str, str]:
 
     Returns ``{}`` when the table is absent. These tests check that what the
     README *does* say is true; they must not force it to keep saying anything.
+    The objective table is the exception, and its test fails without it: a stale
+    header once turned that test into a skip that nobody noticed.
     """
     if header not in TEXT:
         return {}

@@ -12,7 +12,6 @@ import dataclasses
 import re
 from pathlib import Path
 import pytest
-import torch
 from rcc import RCCConfig
 
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -20,16 +19,9 @@ TEXT = README.read_text(encoding="utf-8")
 
 #: Names the README refers to as the reader's own. Supplying them is better than
 #: skipping the blocks: the surrounding calls still have to run and typecheck
-#: against the real signatures.
-READER_SUPPLIED = {
-    # A target belief, shaped like the quickstart's chain emits.
-    "target_belief": torch.softmax(torch.randn(16, 10, 2, 4), -1),
-    # Some other source of per-channel context, for the standalone classifier.
-    "my_own_context_vector": torch.randn(16, 3, 2),
-    # The rates the generator predicts for the controller's chosen actions.
-    "predicted_observations": torch.rand(16, 3),
-    "preferences": torch.rand(3).round(),
-}
+#: against the real signatures. There are none today: the README defines every
+#: name it uses, so a block that stops defining one fails here, as for a reader.
+READER_SUPPLIED: dict[str, object] = {}
 
 
 def _python_blocks() -> list[str]:
@@ -41,6 +33,8 @@ def _table_rows(header: str) -> dict[str, str]:
 
     Returns ``{}`` when the table is absent. These tests check that what the
     README *does* say is true; they must not force it to keep saying anything.
+    The objective table is the exception, and its test fails without it: a stale
+    header once turned that test into a skip that nobody noticed.
     """
     if header not in TEXT:
         return {}
@@ -96,6 +90,17 @@ def test_the_quickstart_produces_the_shape_it_claims():
     assert tuple(namespace["belief"].shape) == expected
 
 
+def test_stage_4_runs_straight_after_the_quickstart():
+    """It needs nothing from the coggrid block, so a reader without coggrid can run it."""
+    namespace: dict = dict(READER_SUPPLIED)
+    blocks = _python_blocks()
+    quickstart = next(b for b in blocks if "belief.shape" in b)
+    stage_4 = next(b for b in blocks if "chain.controller" in b)
+    for block in (quickstart, stage_4):
+        exec(compile(block, "README.md", "exec"), namespace)  # noqa: S102
+    assert namespace["value"].shape == (namespace["n_episodes"],)
+
+
 # --------------------------------------------------------------------------- #
 # the tables describe the real API
 # --------------------------------------------------------------------------- #
@@ -126,9 +131,10 @@ def test_derived_properties_named_in_the_readme_exist():
 
 
 def test_objective_table_names_real_functions():
-    documented = _table_rows("| Function | Trains | Needs |")
-    if not documented:
-        pytest.skip("README has no objective table")
+    # A failure, not a skip: the header this looked for once went out of date, and
+    # the skip that followed hid that nothing here was being checked at all.
+    documented = _table_rows("| Function | Trains |")
+    assert documented, "README has no objective table, or its header changed"
     import rcc
 
     for call in documented:

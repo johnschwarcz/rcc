@@ -138,7 +138,9 @@ def arguments(**defaults: Any) -> argparse.Namespace:
     run.add_argument(
         "--micro-batch", type=int, default=None,
         help="split each batch into slices of this many episodes, accumulating "
-             "their gradients; a memory knob, leaving the batch what a step means",
+             "their gradients; a memory knob, though only stage 2's gradient stays "
+             "exactly the whole batch's (stages 1 and 3 approximate it, closer with "
+             "larger slices), and a seeded run samples in a different order",
     )
     run.add_argument("--classifier-lr", type=float, default=1e-3,
                      help="Adam learning rate for the inference objective (stage 2)")

@@ -15,7 +15,7 @@ embeddings learned, a controller can be trained to maximize preferred observatio
 pip install git+https://github.com/johnschwarcz/rcc
 ```
 
-Requires Python 3.10+ and PyTorch 2.2+.
+Requires Python 3.10+ and PyTorch 2.4.1+.
 
 ## Quick start
 
@@ -50,6 +50,7 @@ belief.shape        # (100, 30, 2, 10) — episodes, steps, variables, realizati
 | 2. Classification | `BeliefClassifier` | observations, interactions | beliefs over each active variable |
 | 3. Generation | `ObservationGenerator` | realizations, interactions | predicted observation rates |
 | 4. Control | `Controller` | interactions | a distribution over joint realizations |
+
 Parameter groups are split by:
 
 ```python
@@ -86,7 +87,7 @@ The goal of `BeliefClassifier` is to provide useful classifications for learning
 | `control_lr` | `0.003` | Adam learning rate for the control objective. |
 | `classifier_entropy_bonus` | `0.1` | `reward_loss`'s entropy bonus. |
 | `controller_entropy_bonus` | `0.05` | `controller_loss`'s entropy bonus. |
-| `micro_batch` | `None` | Split each batch into slices of this many episodes. |
+| `micro_batch` | `None` | Split each batch into slices of this many episodes, accumulating their gradients: exactly the whole batch's for stage 2, approximately for stages 1 and 3 (closer with larger slices). A seeded run also samples in a different order. |
 
 `RCC(cfg)` reads the architecture and places itself on `device`, and `Trainer(chain)` reads the rest off `chain.cfg`. 
 Derived properties: `n_interactions`, `realization_shape`, `n_joint_realizations`, `classifier_input_dim`, `estimation_lr`.
@@ -104,7 +105,7 @@ Derived properties: `n_interactions`, `realization_shape`, `n_joint_realizations
 ## Example classifier training step
 
 To *run* a chain you need a task to provide **observations**, **ctx_inds**, **teaching signal**.
-[coggrid](https://github.com/johnschwarcz/coggrid) can be installed with `pip install -e ".[dev]"`.
+[coggrid](https://github.com/johnschwarcz/coggrid) can be installed with `pip install coggrid`.
 
 ```python
 import torch
@@ -128,6 +129,8 @@ loss.backward()
 optimizer.step()
 ```
 
+*The figures from here on were drawn by [`docs/make_assets.py`](docs/make_assets.py) with the paper's original Generator (what `legacy_generator=True` rebuilds), before 0.2.0 made the fixed Generator the default. Rerunning it regenerates them with the fixed one: `python docs/make_assets.py`, a large run of 50,000 iterations of 20,000-episode batches.*
+
 <img src="docs/images/belief_accumulation.png" width="100%">
 
 <img src="docs/images/belief_average.png" width="100%">
@@ -137,11 +140,21 @@ optimizer.step()
 The controller never sees an observation. It reads the interactions and picks a joint realization to put the world into.
 
 ```python
-from rcc import intrinsic_value
+from rcc import controller_loss, intrinsic_value
+
+preferences = torch.rand(chain.cfg.n_observations).round()  # 1 for each channel it wants on
+optimizer = torch.optim.Adam(chain.control_parameters(), lr=1e-3)
 
 policy, predicted_value = chain.controller(interaction.score)
 actions, log_prob, entropy = chain.controller.act(policy)
+# The generator's rates for the chosen realizations, held with full confidence. Detached:
+# they are the reward here, so the update below trains the controller and nothing else.
+predicted_observations = chain.generator(actions, torch.ones(actions.shape), interaction.score).detach()
 value = intrinsic_value(predicted_observations, preferences)
+loss = controller_loss(value, predicted_value, log_prob, entropy)
+optimizer.zero_grad()
+loss.backward()
+optimizer.step()
 ```
 
 `intrinsic_value` scores a set of predicted observation against preferences.

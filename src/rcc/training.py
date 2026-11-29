@@ -89,7 +89,9 @@ class Trainer:
         ctx_inds: (n_episodes, n_contexts)
         goal_ind, goal_val: (n_episodes,)
         returns: TrainingStep, whose belief is detached
-        With ``micro_batch`` set this accumulates over slices. 
+        With ``micro_batch`` set this accumulates over slices: stage 2's gradient and
+        loss are then exactly the whole batch's, stages 1 and 3's only approximately
+        (see ``_accumulate``), and a seeded run draws its samples in a different order.
         """
         observations, ctx_inds, goal_ind, goal_val = self._place(
             observations, ctx_inds, goal_ind, goal_val)
@@ -119,7 +121,10 @@ class Trainer:
             share: float) -> tuple[float, float, float, Tensor]:
         """One micro-batch, leaving its gradients accumulated on the parameters.
         share: this slice's fraction of the batch, which scales both losses so that
-        what accumulates is the whole batch's gradient
+        what accumulates is the whole batch's gradient. That is exact for reward_loss,
+        a plain mean over episodes, but not for prediction_loss, which averages its
+        rewarded term over this slice's correct episodes rather than the batch's, and
+        drops it for a slice with none: the larger the slices, the closer it comes
         returns: classifier_loss, generator_loss, accuracy, detached belief
         """
         belief, interaction = self.chain(observations, ctx_inds)

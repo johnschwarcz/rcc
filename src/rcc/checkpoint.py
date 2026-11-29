@@ -1,13 +1,14 @@
 """A finished run, on disk: the chain, its optimizers, and what it measured.
 Everything saved goes through ``torch.load(..., weights_only=True)`` on the way back,
 so everything must be tensors, numbers, strings, or lists, tuples and dicts of those.
-:func:`save_run` turns NumPy values, paths and named tuples into those. Before it
-writes anything, it refuses whatever loading would still refuse, and a masked array,
-which would lose its mask.
+:func:`save_run` turns NumPy values, paths, and other kinds of list, tuple and dict
+(a named tuple, a defaultdict) into those. Before it writes anything, it refuses
+whatever loading would still refuse, and a masked array, which would lose its mask.
 """
 import io
 import pickle
 import sys
+from collections import Counter, OrderedDict
 from dataclasses import asdict
 from pathlib import Path, PurePath
 from typing import Any, NamedTuple
@@ -35,11 +36,14 @@ class Run(NamedTuple):
 
 def save_run(path: str | Path, chain: RCC, *, trainer: Trainer | None = None, **artifacts: Any) -> None:
     """Write a chain, optionally its optimizers, and whatever the run measured.
-    Artifacts are converted on the way in, inside lists, tuples and dicts too: NumPy
-    scalars become Python numbers, NumPy arrays tensors, paths strings, and named
-    tuples plain tuples (``._asdict()`` one first to keep its field names). A masked
-    array, which would lose its mask, and anything else :func:`load_run` could not
-    read back raise ``TypeError``, naming the artifact, before anything is written.
+    Artifacts are converted on the way in, inside lists, tuples, dicts and sets too:
+    NumPy scalars become Python numbers, NumPy arrays tensors, paths strings, named
+    tuples plain tuples (``._asdict()`` one first to keep its field names), and any
+    other subclass of list, tuple, dict or set, a ``defaultdict`` say, a plain one;
+    an ``OrderedDict``, ``Counter`` or ``torch.Size`` loads back as itself, so is
+    kept. A masked array, which would lose its mask, and anything else
+    :func:`load_run` could not read back raise ``TypeError``, naming the artifact,
+    before anything is written.
     """
     artifacts = {key: _loadable(key, value) for key, value in artifacts.items()}
     path = Path(path)
@@ -104,14 +108,16 @@ def _plain(value: Any) -> Any:
         return str(value)
     if isinstance(value, dict):
         pairs = [(_plain(k), _plain(v)) for k, v in value.items()]
+        if type(value) not in (dict, OrderedDict, Counter):  # A defaultdict, say, whose class loading refuses.
+            return dict(pairs)
         if all(k is old_k and v is old_v for (k, v), (old_k, old_v) in zip(pairs, value.items(), strict=True)):
-            return value  # Untouched, so an OrderedDict stays one, a state_dict's _metadata and all.
-        return dict(pairs)
+            return value  # Untouched, so a state_dict keeps its _metadata.
+        return type(value)(dict(pairs))
     if isinstance(value, (list, tuple)):
         items = [_plain(item) for item in value]
-        if hasattr(value, "_fields"):  # A named tuple, whose class is what loading refuses.
-            return tuple(items)
-        if all(new is old for new, old in zip(items, value, strict=True)):
+        if type(value) in (list, tuple, torch.Size) and all(new is old for new, old in zip(items, value, strict=True)):
             return value  # Untouched, so a torch.Size stays one.
-        return items if isinstance(value, list) else tuple(items)
+        return items if isinstance(value, list) else tuple(items)  # Also a named tuple, whose class loading refuses.
+    if isinstance(value, set):
+        return {_plain(item) for item in value}  # A plain set, as loading may refuse a subclass.
     return value

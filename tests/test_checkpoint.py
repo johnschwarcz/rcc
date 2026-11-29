@@ -7,7 +7,9 @@ gives the same answer as the run that wrote it.
 """
 
 import io
+import pickle
 import sys
+from collections import Counter, OrderedDict, defaultdict
 from pathlib import Path
 import numpy as np
 import pytest
@@ -108,6 +110,50 @@ def test_conversion_reaches_inside_lists_tuples_and_dicts(trained, tmp_path):
     save_run(path, chain, trainer=trainer,
              perfs={"train": [np.float64(0.5), np.float32(0.25)], "where": (tmp_path,)})
     assert load_run(path).artifacts["perfs"] == {"train": [0.5, 0.25], "where": (str(tmp_path),)}
+
+
+def test_other_dicts_lists_and_tuples_come_back_plain_whatever_they_hold(trained):
+    """Their classes are what loading refuses, so whether one saves cannot hang on its contents."""
+    chain, trainer, _, path = trained
+    scores = torch.tensor([[1.0, 3.0], [2.0, 0.0]])
+    save_run(path, chain, trainer=trainer, floats=defaultdict(list, train=[0.5]),
+             numpy_floats=defaultdict(list, train=[np.float64(0.5)]), best=scores.max(0))
+    artifacts = load_run(path).artifacts
+    assert type(artifacts["floats"]) is type(artifacts["numpy_floats"]) is dict
+    assert artifacts["floats"] == artifacts["numpy_floats"] == {"train": [0.5]}
+    assert type(artifacts["best"]) is tuple
+    values, indices = artifacts["best"]
+    assert torch.equal(values, scores.max(0).values) and torch.equal(indices, scores.max(0).indices)
+
+
+def test_what_loads_back_as_itself_is_kept_as_itself(trained):
+    """An OrderedDict, a Counter and a torch.Size, a state_dict with its _metadata among them."""
+    chain, trainer, _, path = trained
+    save_run(path, chain, trainer=trainer, weights=chain.state_dict(), shape=torch.Size([2, 3]),
+             ordered=OrderedDict(train=np.float64(0.5)), counts=Counter(left=np.int64(2)))
+    artifacts = load_run(path).artifacts
+    assert type(artifacts["weights"]) is OrderedDict
+    assert artifacts["weights"]._metadata == chain.state_dict()._metadata
+    assert type(artifacts["shape"]) is torch.Size
+    assert type(artifacts["ordered"]) is OrderedDict and artifacts["ordered"] == {"train": 0.5}
+    assert type(artifacts["counts"]) is Counter and artifacts["counts"] == {"left": 2}
+
+
+def test_conversion_reaches_inside_sets_on_a_torch_that_loads_them(trained, tmp_path):
+    """torch 2.4.1 loads no set at all, so there one is refused by name."""
+    chain, trainer, _, path = trained
+    buffer = io.BytesIO()
+    torch.save({1}, buffer)
+    buffer.seek(0)
+    try:
+        torch.load(buffer, weights_only=True)
+    except pickle.UnpicklingError:
+        with pytest.raises(TypeError, match="'seen'"):
+            save_run(path, chain, trainer=trainer, seen={np.int64(1), tmp_path})
+        assert not path.exists()
+    else:
+        save_run(path, chain, trainer=trainer, seen={np.int64(1), tmp_path})
+        assert load_run(path).artifacts["seen"] == {1, str(tmp_path)}
 
 
 @pytest.mark.parametrize("artifact", [[1, Unloadable()], np.array(["a", "b"]), lambda: None],

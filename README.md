@@ -137,11 +137,21 @@ optimizer.step()
 The controller never sees an observation. It reads the interactions and picks a joint realization to put the world into.
 
 ```python
-from rcc import intrinsic_value
+from rcc import controller_loss, intrinsic_value
+
+preferences = torch.rand(chain.cfg.n_observations).round()  # 1 for each channel it wants on
+optimizer = torch.optim.Adam(chain.control_parameters(), lr=1e-3)
 
 policy, predicted_value = chain.controller(interaction.score)
 actions, log_prob, entropy = chain.controller.act(policy)
+# The generator's rates for the chosen realizations, held with full confidence. Detached:
+# they are the reward here, so the update below trains the controller and nothing else.
+predicted_observations = chain.generator(actions, torch.ones(actions.shape), interaction.score).detach()
 value = intrinsic_value(predicted_observations, preferences)
+loss = controller_loss(value, predicted_value, log_prob, entropy)
+optimizer.zero_grad()
+loss.backward()
+optimizer.step()
 ```
 
 `intrinsic_value` scores a set of predicted observation against preferences.

@@ -26,9 +26,6 @@ READER_SUPPLIED = {
     "target_belief": torch.softmax(torch.randn(16, 10, 2, 4), -1),
     # Some other source of per-channel context, for the standalone classifier.
     "my_own_context_vector": torch.randn(16, 3, 2),
-    # The rates the generator predicts for the controller's chosen actions.
-    "predicted_observations": torch.rand(16, 3),
-    "preferences": torch.rand(3).round(),
 }
 
 
@@ -94,6 +91,17 @@ def test_the_quickstart_produces_the_shape_it_claims():
     assert claimed, "the quickstart no longer states the shape it produces"
     expected = tuple(int(n) for n in claimed.group(1).split(","))
     assert tuple(namespace["belief"].shape) == expected
+
+
+def test_stage_4_runs_straight_after_the_quickstart():
+    """It needs nothing from the coggrid block, so a reader without coggrid can run it."""
+    namespace: dict = dict(READER_SUPPLIED)
+    blocks = _python_blocks()
+    quickstart = next(b for b in blocks if "belief.shape" in b)
+    stage_4 = next(b for b in blocks if "chain.controller" in b)
+    for block in (quickstart, stage_4):
+        exec(compile(block, "README.md", "exec"), namespace)  # noqa: S102
+    assert namespace["value"].shape == (namespace["n_episodes"],)
 
 
 # --------------------------------------------------------------------------- #

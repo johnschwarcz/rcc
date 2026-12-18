@@ -161,10 +161,6 @@ optimizer.step()
 
 <img src="docs/images/policy.png" width="85%">
 
-## Example learning curves for Classifier and Generator
-
-<img src="docs/images/losses.png" width="100%">
-
 ## Citation
 
 ```bibtex

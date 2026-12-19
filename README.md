@@ -4,10 +4,14 @@ PyTorch implementation of **Representation Classification Chains** from *Factori
 
 <img src="docs/images/architecture.png" width="100%">
 
-***Left:** variables' key and query embeddings, contracted into interactions
-`Ẑ`. **Centre:** Classifier infers realizations from observations and `Ẑ`, Generator predicts observations back from them. Reward trains the classifier,
-self-supervision trains the generator & embeddings. Dashed arrows carry no gradient. **Right:** with
-embeddings learned, a controller can be trained to maximize preferred observations.*
+***(Left)*** **Compressing the world into something more learnable:** \
+The architecture learns how latent variables interact by compressing their relationships into low dimensional interactions.
+
+***(Middle)*** **Discovering the world from reward and experience:** \
+A Classifier and a Generator are trained together to infer latent variables and predict observations, through RL and SSL.
+
+***(Right)*** **Zero-shot control of the observable world:** \
+After passive learning, the optimal location in latent space for generating a given observation can be identifed offline.
 
 ## Install
 

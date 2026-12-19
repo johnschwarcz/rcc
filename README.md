@@ -5,13 +5,13 @@ PyTorch implementation of **Representation Classification Chains** from *Factori
 <img src="docs/images/architecture.png" width="100%">
 
 ***(Left)*** **Compressing the world into something more learnable:** \
-The architecture learns how latent variables interact by compressing their relationships into low dimensional interactions.
+The RCC learns how latent variables interact by compressing their relationships into low dimensional interactions.
 
 ***(Middle)*** **Discovering the world from reward and experience:** \
-A Classifier and a Generator are trained together to infer latent variables and predict observations, through RL and SSL.
+A Classifier and a Generator are trained together to infer latent variables and predict observations.
 
 ***(Right)*** **Zero-shot control of the observable world:** \
-After passive learning, the optimal location in latent space for generating a given observation can be identifed offline.
+After learning, the optimal location in latent space for generating a given observation is fully identifiable.
 
 ## Install
 
